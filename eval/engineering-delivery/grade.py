@@ -23,8 +23,8 @@ class ImportContract(unittest.TestCase):
 
     def cli(self, *args):
         return subprocess.run(
-            [sys.executable, str(candidate / "stock.py"), "--db", str(self.db), *args],
-            cwd=candidate, capture_output=True, text=True, timeout=15,
+            [*entrypoint, "--db", str(self.db), *args],
+            cwd=checkout or self.directory, capture_output=True, text=True, timeout=15,
         )
 
     def counts(self):
@@ -100,9 +100,19 @@ class ImportContract(unittest.TestCase):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("candidate", type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("candidate", type=Path, nargs="?", help="Source checkout containing stock.py")
+    source.add_argument("--executable", type=Path, help="Installed CLI entry point to qualify")
     args = parser.parse_args()
-    candidate = args.candidate.resolve()
-    if not (candidate / "stock.py").is_file():
-        parser.error("candidate must contain stock.py")
+    checkout = args.candidate.resolve() if args.candidate else None
+    if args.executable:
+        executable = args.executable.resolve()
+        if not executable.is_file():
+            parser.error("installed entry point does not exist")
+        entrypoint = [str(executable)]
+    else:
+        script = checkout / "stock.py"
+        if not script.is_file():
+            parser.error("candidate must contain stock.py")
+        entrypoint = [sys.executable, str(script)]
     unittest.main(argv=[sys.argv[0]], verbosity=2)

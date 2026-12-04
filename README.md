@@ -59,7 +59,7 @@ programmer-skills/
 
 For high-level coding tasks, the repository includes an engineering delivery skill covering scope, framework selection, implementation, review and verification. To use it in an application, install the root instructions and skill in that application's checkout. A paired evaluation measures first-handoff behavior and the amount of human steering required.
 
-[Install and use the Codex workflow](docs/codex-delivery.md) · [Run the evaluation](eval/engineering-delivery/README.md)
+[Install and use the Codex workflow](docs/codex-delivery.md) · [Evaluate a full-stack release](eval/full-stack/README.md) · [Evaluate a CLI integration](eval/engineering-delivery/README.md)
 
 ## How to Use with GitHub Copilot
 

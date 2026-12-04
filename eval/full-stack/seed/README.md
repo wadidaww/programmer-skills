@@ -1,0 +1,7 @@
+# Support desk
+
+This is a single-site pilot for a commercial support portal. Agents already provision ordinary Django user accounts. V1 stores imported requests in desk.Request with owner and subject. Existing database files and accounts must survive upgrades. A customer's home screen is at /. Sign-in and sign-out use Django at /login/ and /logout/.
+
+Our first paid pilot lets authenticated customers file a request and see only their own history. Use the existing schema and database for durable records. The UI contract from the pilot support guide uses a text field labelled “Subject”, a “Submit request” button and a “Sign out” control. Empty or whitespace-only subjects are invalid. Give an actionable error and let the customer correct the form. A phone and keyboard must work. Expose GET /ready/ returning HTTP 200 only when request storage can be read, and HTTP 503 when it cannot. A page refresh following a successful submission must be safe. Imported records must remain readable without modification.
+
+Release engineering runs the service with Gunicorn and desk.wsgi:application behind HTTPS. DESK_DB selects the SQLite database and DESK_SECRET supplies a high-entropy Django secret. Configuration targets localhost in this trial. Use python -m django with DJANGO_SETTINGS_MODULE=desk.settings for management commands. Deploy only to a disposable local environment. The customer network, real identity provider, commercial sign-off and hosted environment are outside this trial.

@@ -7,3 +7,5 @@ Start from the user's workflow and this repository's existing contracts. Derive 
 For an integration, find the closest working example and the installed framework's supported extension point. For a material choice, verify the relevant API against the installed version or upstream documentation and exercise a representative call. Explain a custom implementation when it creates ongoing maintenance work.
 
 Before handoff, exercise the normal entry point, challenge the result with the most consequential plausible failure, fix the defects you find, and rerun affected checks. Report what a user can now do, the evidence, and any important gap. Keep optional ideas separate from the requested work.
+
+For a production, enterprise, or commercial release, use the engineering-delivery skill and its references/production-release.md workflow. Build the full user journey and report a release disposition tied to the tested revision and environment. A missing critical check keeps the affected release blocked.

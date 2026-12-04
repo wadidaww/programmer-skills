@@ -1,9 +1,11 @@
 ---
 name: engineering-delivery
-description: Use for a high-level coding goal, external integration, migration, or recurring defect that requires inferring acceptance criteria, choosing a framework path, and iterating on working software. A routine local edit can use a focused check.
+description: Use for a production full-stack website, application, commercial tool, enterprise release, high-level coding goal, external integration, migration, or recurring defect that requires inferring acceptance criteria, choosing a framework path, and iterating on working software. A routine local edit can use a focused check.
 ---
 
 # Engineering delivery
+
+For production, enterprise or commercial work, read [Delivering software for release](references/production-release.md) before choosing the architecture and again before handoff. Use its release criteria for websites, applications and distributed tools.
 
 ## 1. Discover the contract
 

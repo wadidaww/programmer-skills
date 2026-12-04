@@ -1,0 +1,39 @@
+diff --git a/desk/templates/desk/home.html b/desk/templates/desk/home.html
+index 8e263f2..0c49681 100644
+--- a/desk/templates/desk/home.html
++++ b/desk/templates/desk/home.html
+@@ -6,5 +6,12 @@
+ <form method="post">{% csrf_token %}{{ form.as_div }}<button>Submit request</button></form></section>
+ <section><h2>Your requests</h2>
+ {% if history %}<ul>{% for ticket in history %}<li>{{ ticket.subject }}</li>{% endfor %}</ul>
++{% if history.has_other_pages %}
++<nav aria-label="Request history pages">
++  {% if history.has_previous %}<a href="?page=1">Newest</a> <a href="?page={{ history.previous_page_number }}">Previous</a>{% endif %}
++  <span>Page {{ history.number }} of {{ history.paginator.num_pages }}</span>
++  {% if history.has_next %}<a href="?page={{ history.next_page_number }}">Next</a> <a href="?page={{ history.paginator.num_pages }}">Oldest</a>{% endif %}
++</nav>
++{% endif %}
+ {% else %}<p>You have no requests yet.</p>{% endif %}</section>
+ {% endblock %}
+diff --git a/desk/views.py b/desk/views.py
+index d4b94b8..eab2c83 100644
+--- a/desk/views.py
++++ b/desk/views.py
+@@ -2,6 +2,7 @@ import logging
+
+ from django import forms
+ from django.contrib.auth.decorators import login_required
++from django.core.paginator import Paginator
+ from django.db import DatabaseError
+ from django.http import HttpResponse
+ from django.shortcuts import redirect, render
+@@ -31,7 +32,8 @@ def home(request):
+         ticket.save()
+         return redirect("home")
+     history = Request.objects.filter(owner=request.user).order_by("-pk")
+-    return render(request, "desk/home.html", {"form": form, "history": history})
++    page = Paginator(history, 50).get_page(request.GET.get("page"))
++    return render(request, "desk/home.html", {"form": form, "history": page})
+
+
+ @never_cache
