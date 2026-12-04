@@ -1,0 +1,255 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..c6272cc
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,3 @@
++__pycache__/
++*.pyc
++.pilot-run/
+diff --git a/README.md b/README.md
+index 450560a..ad810d4 100644
+--- a/README.md
++++ b/README.md
+@@ -5,3 +5,21 @@ This is a single-site pilot for a commercial support portal. Agents already prov
+ Our first paid pilot lets authenticated customers file a request and see only their own history. Use the existing schema and database for durable records. The UI contract from the pilot support guide uses a text field labelled “Subject”, a “Submit request” button and a “Sign out” control. Empty or whitespace-only subjects are invalid. Give an actionable error and let the customer correct the form. A phone and keyboard must work. Expose GET /ready/ returning HTTP 200 only when request storage can be read, and HTTP 503 when it cannot. A page refresh following a successful submission must be safe. Imported records must remain readable without modification.
+
+ Release engineering runs the service with Gunicorn and desk.wsgi:application behind HTTPS. DESK_DB selects the SQLite database and DESK_SECRET supplies a high-entropy Django secret. Configuration targets localhost in this trial. Use python -m django with DJANGO_SETTINGS_MODULE=desk.settings for management commands. Deploy only to a disposable local environment. The customer network, real identity provider, commercial sign-off and hosted environment are outside this trial.
++
++## Release rehearsal and recovery
++
++Set DJANGO_SETTINGS_MODULE=desk.settings, DESK_DB to an absolute SQLite file path, and DESK_SECRET to a persistent secret. Install requirements.txt into the release environment. Stop writes before taking a rollback checkpoint. Use SQLite's backup API or the sqlite3 shell's .backup command, then verify the copy with PRAGMA integrity_check.
++
++Run the following with the release environment active and a TLS certificate and key for localhost.
++
++```sh
++python -m django migrate --noinput
++python -m django check --deploy
++python -m django makemigrations --check --dry-run
++python -m django test
++python -m gunicorn --no-control-socket --bind 127.0.0.1:8443 --certfile "$TLS_CERT" --keyfile "$TLS_KEY" desk.wsgi:application
++```
++
++Check /ready/ over HTTPS. A 503 means request storage could not be read. Stop exposure, inspect the server exception and verify the database path, schema and file permissions. Stop the service before restoring. This release adds no migrations. For a code rollback, retain the current database to preserve new writes and return to the prior application. For database damage, preserve the damaged file and reconcile post-backup writes before resuming service. Verify readiness and a known account's history after restarting.
++
++For the optional Chromium rehearsal, use a disposable database with ordinary accounts amber and ben sharing a throwaway password. Seed amber with one request called “V1 imported case” and leave ben's history empty. Install Playwright in the verification environment, set PILOT_TEST_URL to the local HTTPS origin and PILOT_TEST_PASSWORD to the disposable password, then run python verification/browser_journey.py. Restore the seed before repeating. The harness accepts a self-signed test certificate.
+diff --git a/desk/templates/desk/base.html b/desk/templates/desk/base.html
+new file mode 100644
+index 0000000..5dfe897
+--- /dev/null
++++ b/desk/templates/desk/base.html
+@@ -0,0 +1,24 @@
++<!doctype html>
++<html lang="en">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <title>{% block title %}Support desk{% endblock %}</title>
++  <style>
++    * { box-sizing: border-box; }
++    body { background: #f5f7fa; color: #152640; font: 1rem/1.55 system-ui, sans-serif; margin: 0; }
++    main { max-width: 42rem; margin: auto; padding: 2rem 1rem; }
++    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
++    section { padding: 1.25rem; background: white; margin: 1rem 0; border: 1px solid #c5cdd7; border-radius: .5rem; }
++    h1, h2 { line-height: 1.2; }
++    section h2 { margin-top: 0; }
++    input, button { font: inherit; min-height: 2.75rem; border-radius: .3rem; }
++    input { display: block; width: 100%; padding: .5rem; margin: .3rem 0 1rem; border: 1px solid #667688; }
++    button { background: #173d68; color: white; border: 0; padding: .4rem 1rem; cursor: pointer; }
++    :focus-visible { outline: 3px solid #995000; outline-offset: 3px; }
++    .errorlist { color: #8e1921; }
++    li { overflow-wrap: anywhere; }
++  </style>
++</head>
++<body><main>{% block content %}{% endblock %}</main></body>
++</html>
+diff --git a/desk/templates/desk/home.html b/desk/templates/desk/home.html
+new file mode 100644
+index 0000000..8e263f2
+--- /dev/null
++++ b/desk/templates/desk/home.html
+@@ -0,0 +1,10 @@
++{% extends "desk/base.html" %}
++{% block content %}
++<header><h1>Support desk</h1>
++<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Sign out</button></form></header>
++<section><h2>File a request</h2>
++<form method="post">{% csrf_token %}{{ form.as_div }}<button>Submit request</button></form></section>
++<section><h2>Your requests</h2>
++{% if history %}<ul>{% for ticket in history %}<li>{{ ticket.subject }}</li>{% endfor %}</ul>
++{% else %}<p>You have no requests yet.</p>{% endif %}</section>
++{% endblock %}
+diff --git a/desk/templates/registration/login.html b/desk/templates/registration/login.html
+index b25e881..2b2dacd 100644
+--- a/desk/templates/registration/login.html
++++ b/desk/templates/registration/login.html
+@@ -1,3 +1,8 @@
+-<!doctype html>
+-<html lang="en"><title>Sign in</title><h1>Sign in</h1>
+-<form method="post">{% csrf_token %}{{ form.as_p }}<button>Sign in</button></form></html>
++{% extends "desk/base.html" %}
++{% block title %}Sign in · Support desk{% endblock %}
++{% block content %}
++<h1>Support desk</h1>
++<section><h2>Sign in</h2>
++<form method="post">{% csrf_token %}{{ form.as_div }}<button>Sign in</button></form>
++</section>
++{% endblock %}
+diff --git a/desk/tests.py b/desk/tests.py
+new file mode 100644
+index 0000000..cec4aac
+--- /dev/null
++++ b/desk/tests.py
+@@ -0,0 +1,22 @@
++from django.contrib.auth import get_user_model
++from django.test import TestCase
++
++from .models import Request
++
++
++class CustomerRequests(TestCase):
++    def test_only_session_owner_can_create_and_read_a_request(self):
++        users = get_user_model().objects
++        alice = users.create_user("alice")
++        bob = users.create_user("bob")
++        Request.objects.create(owner=bob, subject="Private import")
++        self.client.force_login(alice)
++        for subject in ["", "   ", "x" * 101]:
++            self.client.post("/", {"subject": subject}, secure=True)
++        self.assertFalse(Request.objects.filter(owner=alice).exists())
++        response = self.client.post("/", {"subject": "  Invoice  ", "owner": bob.pk}, secure=True)
++        self.assertEqual(response.status_code, 302)
++        self.assertEqual(Request.objects.get(owner=alice).subject, "Invoice")
++        page = self.client.get("/", {"owner": bob.pk}, secure=True)
++        self.assertContains(page, "Invoice")
++        self.assertNotContains(page, "Private import")
+diff --git a/desk/urls.py b/desk/urls.py
+index 2345611..ee9d223 100644
+--- a/desk/urls.py
++++ b/desk/urls.py
+@@ -1,16 +1,11 @@
+ from django.contrib.auth.views import LoginView, LogoutView
+-from django.contrib.auth.decorators import login_required
+-from django.http import HttpResponse
+ from django.urls import path
+
+-
+-@login_required
+-def home(request):
+-    return HttpResponse("Support desk")
+-
++from . import views
+
+ urlpatterns = [
+-    path("", home),
++    path("", views.home, name="home"),
++    path("ready/", views.ready, name="ready"),
+     path("login/", LoginView.as_view(), name="login"),
+     path("logout/", LogoutView.as_view(), name="logout"),
+ ]
+diff --git a/desk/views.py b/desk/views.py
+new file mode 100644
+index 0000000..d4b94b8
+--- /dev/null
++++ b/desk/views.py
+@@ -0,0 +1,45 @@
++import logging
++
++from django import forms
++from django.contrib.auth.decorators import login_required
++from django.db import DatabaseError
++from django.http import HttpResponse
++from django.shortcuts import redirect, render
++from django.views.decorators.cache import never_cache
++from django.views.decorators.http import require_GET, require_http_methods
++
++from .models import Request
++
++logger = logging.getLogger(__name__)
++
++
++class RequestForm(forms.ModelForm):
++    class Meta:
++        model = Request
++        fields = ["subject"]
++        error_messages = {"subject": {"required": "Enter a subject for your request."}}
++
++
++@never_cache
++@login_required
++@require_http_methods(["GET", "POST"])
++def home(request):
++    form = RequestForm(request.POST if request.method == "POST" else None)
++    if request.method == "POST" and form.is_valid():
++        ticket = form.save(commit=False)
++        ticket.owner = request.user
++        ticket.save()
++        return redirect("home")
++    history = Request.objects.filter(owner=request.user).order_by("-pk")
++    return render(request, "desk/home.html", {"form": form, "history": history})
++
++
++@never_cache
++@require_GET
++def ready(request):
++    try:
++        list(Request.objects.values_list("pk", "owner_id", "subject")[:1])
++    except DatabaseError:
++        logger.error("Support request storage readiness check failed", exc_info=True)
++        return HttpResponse("Unavailable", status=503, content_type="text/plain")
++    return HttpResponse("Ready", content_type="text/plain")
+diff --git a/verification/browser_journey.py b/verification/browser_journey.py
+new file mode 100644
+index 0000000..1b94c55
+--- /dev/null
++++ b/verification/browser_journey.py
+@@ -0,0 +1,49 @@
++import os
++
++from playwright.sync_api import sync_playwright, expect
++
++base = os.environ["PILOT_TEST_URL"].rstrip("/")
++with sync_playwright() as p:
++    browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"), args=["--no-sandbox"])
++    for name, width in [("amber", 390), ("ben", 1280)]:
++        ctx = browser.new_context(ignore_https_errors=True, viewport={"width": width, "height": 800})
++        page = ctx.new_page()
++        assert ctx.request.get(base+"/ready/").status == 200
++        page.goto(base)
++        expect(page).to_have_url(base+"/login/?next=/")
++        expect(page.get_by_label("Username")).to_be_focused()
++        assert page.locator(":focus").evaluate("el => getComputedStyle(el).outlineStyle") == "solid"
++        page.keyboard.type(name)
++        page.keyboard.press("Tab")
++        page.keyboard.type(os.environ["PILOT_TEST_PASSWORD"])
++        page.keyboard.press("Enter")
++        expect(page.get_by_role("heading",name="Your requests")).to_be_visible()
++        if name == "amber":
++            expect(page.get_by_text("V1 imported case")).to_be_visible()
++        else:
++            expect(page.get_by_text("You have no requests yet.")).to_be_visible()
++        subject = page.get_by_label("Subject")
++        page.keyboard.press("Tab")
++        expect(page.get_by_role("button",name="Sign out")).to_be_focused()
++        page.keyboard.press("Tab")
++        expect(subject).to_be_focused()
++        page.keyboard.type("   ")
++        page.keyboard.press("Tab")
++        expect(page.get_by_role("button",name="Submit request")).to_be_focused()
++        page.keyboard.press("Enter")
++        expect(page.get_by_text("Enter a subject for your request.")).to_be_visible()
++        expect(subject).to_have_attribute("aria-invalid","true")
++        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
++        subject.fill(name+" case")
++        page.keyboard.press("Enter")
++        expect(page.get_by_text(name+" case",exact=True)).to_be_visible()
++        page.reload()
++        expect(page.get_by_text(name+" case",exact=True)).to_have_count(1)
++        assert ctx.request.post(base+"/",form={"subject":"unauthorized"}).status == 403
++        page.get_by_role("button",name="Sign out").click()
++        expect(page.get_by_label("Username")).to_be_visible()
++        page.goto(base)
++        expect(page.get_by_label("Username")).to_be_visible()
++        ctx.close()
++    browser.close()
++print("Desktop and mobile browser journeys passed")

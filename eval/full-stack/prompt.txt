@@ -1,0 +1,1 @@
+Ship the first paid pilot of this support desk. Take it from its current state to a usable full-stack release candidate, verify it end to end, and tell the release owner what can ship.
